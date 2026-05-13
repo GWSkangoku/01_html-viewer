@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>⚡ Web Builder & Live Preview</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; display: flex; flex-direction: column; height: 100vh; background: #0f172a; color: #cbd5e1; font-family: sans-serif; overflow: hidden; }
+        #header { padding: 0.75rem 1rem; background: #1e293b; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; z-index: 50; }
+        #main-workspace { display: flex; flex-grow: 1; overflow: hidden; }
+        
+        /* 📦 左サイドバー (モジュールパレット) */
+        #module-sidebar { width: 260px; background: #020617; border-right: 1px solid #334155; display: none; flex-direction: column; overflow-y: auto; }
+        .sidebar-header { padding: 0.75rem 1rem; background: #0f172a; font-weight: bold; font-size: 0.85rem; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+        .accordion { background-color: #1e293b; color: #cbd5e1; cursor: pointer; padding: 0.75rem 1rem; width: 100%; border: none; border-bottom: 1px solid #334155; text-align: left; outline: none; font-size: 0.85rem; font-weight: bold; transition: 0.2s; }
+        .accordion:hover { background-color: #334155; }
+        .acc-panel { padding: 0.75rem; display: none; background-color: #0f172a; border-bottom: 1px solid #334155; }
+        .draggable-item { padding: 0.6rem; margin-bottom: 0.5rem; background: #1e293b; border: 1px dashed #475569; border-radius: 6px; font-size: 0.8rem; cursor: grab; text-align: left; transition: all 0.2s; user-select: none; display: flex; align-items: center; gap: 0.5rem; }
+        .draggable-item:hover { background: #334155; border-color: #3b82f6; color: white; transform: translateY(-1px); }
+        .draggable-item:active { cursor: grabbing; }
+
+        /* エディタペイン (右側用) */
+        #editor-pane { width: 35%; display: none; flex-direction: column; border-left: 1px solid #334155; background: #020617; }
+        #editor-header { padding: 0.5rem 1rem; background: #0f172a; font-size: 0.8rem; color: #94a3b8; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center;}
+        #code-editor { flex-grow: 1; background: transparent; color: #e2e8f0; font-family: ui-monospace, SFMono-Regular, monospace; padding: 1rem; border: none; outline: none; resize: none; font-size: 13px; line-height: 1.6; white-space: pre; overflow-wrap: normal; overflow-x: auto;}
+        
+        /* プレビューラッパーとGUIツールバー */
+        #preview-wrapper { flex-grow: 1; display: flex; flex-direction: column; overflow: hidden; background: #0f172a; position: relative; }
+        #gui-toolbar { display: none; background: #1e293b; padding: 0.5rem 1rem; gap: 0.5rem; align-items: center; border-bottom: 1px solid #334155; flex-wrap: wrap; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3); z-index: 10; }
+        
+        /* プレビューペイン */
+        #preview-pane { flex-grow: 1; display: flex; justify-content: center; align-items: center; position: relative; }
+        iframe { width: 100%; height: 100%; background: #ffffff; border: none; display: none; }
+        
+        /* 待機画面 */
+        #waiting-msg { text-align: center; border: 2px dashed #3b82f6; padding: 4rem; border-radius: 1rem; cursor: pointer; transition: all 0.2s ease; background: rgba(59, 130, 246, 0.05); }
+        #waiting-msg:hover { background: rgba(59, 130, 246, 0.15); border-color: #60a5fa; transform: scale(1.02); }
+
+        /* ボタンスタイル */
+        .btn { padding: 0.3rem 0.75rem; border-radius: 0.375rem; font-size: 0.875rem; font-weight: 500; cursor: pointer; transition: all 0.2s; border: 1px solid transparent; display: flex; align-items: center; gap: 0.4rem;}
+        .btn-slate { background: #334155; color: #e2e8f0; border-color: #475569; }
+        .btn-slate:hover { background: #475569; }
+        .btn-blue { background: #2563eb; color: white; border-color: #3b82f6; }
+        .btn-blue:hover { background: #1d4ed8; }
+        .btn-green { background: #10b981; color: white; border-color: #059669; }
+        .btn-green:hover { background: #059669; }
+        .btn-active { background: #10b981; color: white; border-color: #059669; }
+        .toolbar-btn { background: #334155; color: white; border: 1px solid #475569; padding: 0.25rem 0.6rem; border-radius: 0.25rem; cursor: pointer; font-size: 0.85rem; transition: background 0.2s; display: flex; align-items: center; justify-content: center;}
+        .toolbar-btn:hover { background: #475569; }
+        .toolbar-input-wrap { display: flex; align-items: center; background: #334155; border: 1px solid #475569; border-radius: 0.25rem; padding: 2px 6px; }
+        .toolbar-input-wrap label { font-size: 0.75rem; color: #cbd5e1; margin-right: 4px; cursor: pointer; }
+        .toolbar-input-wrap input[type="color"] { width: 20px; height: 20px; padding: 0; border: none; background: transparent; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <div id="header">
+        <h1 class="text-lg font-bold text-white flex items-center gap-2">
+            <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"></path></svg>
+            Live Builder
+        </h1>
+        <div class="flex gap-2 items-center">
+            <button id="btn-visual-edit" onclick="toggleVisualEdit()" class="btn btn-slate" style="display: none;" title="D&Dで要素を配置し、クリックで編集します">
+                🎨 GUI編集モード (Off)
+            </button>
+            <button id="btn-code-edit" onclick="toggleCodeEditor()" class="btn btn-slate" style="display: none;">
+                💻 コードを表示
+            </button>
+            
+            <div style="width: 1px; background: #475569; margin: 0 0.5rem; height: 1.5rem;"></div>
+            
+            <!-- 💾 エクスポート（出力）メニュー -->
+            <div class="relative" id="export-dropdown-container" style="display: none;">
+                <button onclick="toggleExportMenu()" class="btn btn-green">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                    エクスポート ▼
+                </button>
+                <div id="export-menu" class="hidden absolute right-0 mt-2 w-48 rounded-md shadow-lg bg-white ring-1 ring-black ring-opacity-5 z-50 overflow-hidden">
+                    <button onclick="exportPDF()" class="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 font-medium border-b border-gray-100">📄 PDFとして印刷 / 保存</button>
+                    <button onclick="exportHTML()" class="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 font-medium border-b border-gray-100">🌐 HTMLファイル出力</button>
+                    <button onclick="exportTXT()" class="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 font-medium border-b border-gray-100">📝 TXT (文字のみ抽出)</button>
+                    <button onclick="exportCSV()" class="w-full text-left px-4 py-3 text-sm text-gray-700 hover:bg-gray-100 font-medium">📊 CSV (表データ抽出)</button>
+                </div>
+            </div>
+
+            <button onclick="location.reload()" class="btn btn-slate ml-2" title="リセット">↻</button>
+        </div>
+    </div>
+
+    <div id="main-workspace">
+        
+        <!-- 📦 左ペイン: モジュール（ノード）サイドバー -->
+        <div id="module-sidebar">
+            <div class="sidebar-header">
+                <span>📦 モジュール一覧</span>
+                <span class="text-xs text-blue-400">Drag & Drop</span>
+            </div>
+            
+            <button class="accordion" onclick="toggleAcc('acc-layout')">▼ 図形・枠（ブロック）</button>
+            <div id="acc-layout" class="acc-panel" style="display:block;">
+                <div class="draggable-item" draggable="true" data-html="<div class='drop-container p-6 border-2 border-dashed border-gray-400 bg-gray-50 rounded-lg min-h-[120px] w-full my-4 flex flex-col justify-center items-center text-gray-400 transition-colors' style='width: 100%;'>ここに要素をドロップ</div>">🔲 点線の枠 (コンテナ)</div>
+                <div class="draggable-item" draggable="true" data-html="<div class='p-6 bg-slate-100 rounded-xl min-h-[100px] shadow-sm my-4 w-full' style='width: 100%;'>色付き背景の図形</div>">🟦 背景付きの四角枠</div>
+                <div class="draggable-item" draggable="true" data-html="<div class='p-6 bg-blue-50 border-l-4 border-blue-500 rounded-r-lg my-4 w-full shadow-sm' style='width: 100%;'><h4 class='font-bold text-blue-800 mb-1'>💡 ポイント</h4><p class='text-blue-700 text-sm'>ここに重要なポイントを記載します。</p></div>">💡 ハイライト枠</div>
+                <div class="draggable-item" draggable="true" data-html="<div class='p-6 bg-red-50 border border-red-200 rounded-lg my-4 w-full shadow-sm' style='width: 100%;'><h4 class='font-bold text-red-800 mb-1'>⚠️ 注意事項</h4><p class='text-red-700 text-sm'>ここに警告や注意書きを記載します。</p></div>">⚠️ アラート枠</div>
+            </div>
+
+            <button class="accordion" onclick="toggleAcc('acc-text')">▼ テキスト</button>
+            <div id="acc-text" class="acc-panel">
+                <div class="draggable-item" draggable="true" data-html="<h1 class='text-3xl font-extrabold text-slate-900 my-4'>大見出しタイトル</h1>">H1 大見出し</div>
+                <div class="draggable-item" draggable="true" data-html="<h2 class='text-xl font-bold text-blue-700 my-3 border-b-2 border-blue-100 pb-2'>中見出し</h2>">H2 中見出し</div>
+                <div class="draggable-item" draggable="true" data-html="<p class='text-slate-700 leading-relaxed my-2 text-base'>ここに段落テキストを入力します。クリックして編集してください。</p>">¶ 段落テキスト</div>
+            </div>
+
+            <button class="accordion" onclick="toggleAcc('acc-components')">▼ UIパーツ</button>
+            <div id="acc-components" class="acc-panel">
+                <div class="draggable-item" draggable="true" data-html="<div class='flex gap-4 my-4 w-full' style='width: 100%;'><div class='drop-container flex-1 p-4 bg-gray-50 border rounded-lg min-h-[100px]'>左カラム</div><div class='drop-container flex-1 p-4 bg-gray-50 border rounded-lg min-h-[100px]'>右カラム</div></div>">◫ 2カラム分割</div>
+                <div class="draggable-item" draggable="true" data-html="<button class='bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 px-6 rounded-lg shadow-md transition-all my-2'>クリックボタン</button>&nbsp;">🖱️ ボタン</div>
+                <div class="draggable-item" draggable="true" data-html="<img src='https://images.unsplash.com/photo-1557683316-973673baf926?q=80&w=600&auto=format&fit=crop' alt='画像' class='rounded-xl shadow-md my-4 object-cover' style='width: 100%;'><p><br></p>">🖼️ 画像 (ダミー)</div>
+                <div class="draggable-item" draggable="true" data-html="<hr class='my-8 border-t-2 border-slate-200 w-full' style='width: 100%;'>">➖ 区切り線</div>
+                <!-- 📸 PC画像アップロード用 -->
+                <div class="draggable-item !bg-blue-900/50 hover:!bg-blue-800" onclick="document.getElementById('image-upload').click()">
+                    📁 自分の画像をアップロード
+                </div>
+            </div>
+        </div>
+
+        <!-- 🖼️ 中央ペイン: プレビューラッパー -->
+        <div id="preview-wrapper">
+            <!-- ⚡️ GUI ノーコードツールバー ⚡️ -->
+            <div id="gui-toolbar">
+                <button onclick="execCmd('undo')" class="toolbar-btn" title="元に戻す">↩</button>
+                <button onclick="execCmd('redo')" class="toolbar-btn" title="やり直し">↪</button>
+                <div style="width: 1px; background: #475569; margin: 0 0.1rem; height: 1.2rem;"></div>
+                
+                <button onclick="execCmd('bold')" class="toolbar-btn font-bold">B</button>
+                <button onclick="execCmd('italic')" class="toolbar-btn italic font-serif">I</button>
+                <button onclick="execCmd('underline')" class="toolbar-btn underline">U</button>
+                
+                <div style="width: 1px; background: #475569; margin: 0 0.1rem; height: 1.2rem;"></div>
+                
+                <!-- 色変更 -->
+                <div class="toolbar-input-wrap">
+                    <label title="文字色">📝</label>
+                    <input type="color" onchange="changeForeColor(this.value)" value="#000000">
+                </div>
+                <div class="toolbar-input-wrap">
+                    <label title="背景色">🔲</label>
+                    <input type="color" onchange="changeHiliteColor(this.value)" value="#ffffff">
+                </div>
+
+                <div style="width: 1px; background: #475569; margin: 0 0.1rem; height: 1.2rem;"></div>
+
+                <!-- 📏 直感的なサイズ変更（スライダー） -->
+                <div class="toolbar-input-wrap">
+                    <label title="要素の幅（サイズ）を変更します">↔ 幅</label>
+                    <input type="range" id="width-slider" min="10" max="100" value="100" oninput="changeElementWidth(this.value)" class="w-16 md:w-24 cursor-pointer accent-blue-500">
+                    <span id="width-val" class="text-xs text-slate-300 ml-1 w-8 text-right font-mono">100%</span>
+                </div>
+                <div class="toolbar-input-wrap">
+                    <label title="枠の丸みを変更します">◯ 角</label>
+                    <input type="range" id="radius-slider" min="0" max="50" value="0" oninput="changeElementRadius(this.value)" class="w-12 md:w-20 cursor-pointer accent-blue-500">
+                </div>
+
+                <div style="width: 1px; background: #475569; margin: 0 0.1rem; height: 1.2rem;"></div>
+                
+                <!-- 🖼️ 画像挿入ボタン -->
+                <button onclick="document.getElementById('image-upload').click()" class="toolbar-btn !bg-indigo-600 hover:!bg-indigo-700 !border-indigo-500 gap-1" title="PCから画像をプレビュー内に挿入します">
+                    🖼️ 画像挿入
+                </button>
+                <!-- 非表示のファイル入力 -->
+                <input type="file" id="image-upload" accept="image/*" style="display:none" onchange="uploadAndInsertImage(this)">
+
+                <div class="flex-grow"></div>
+
+                <button onclick="deleteSelectedElement()" class="toolbar-btn !text-red-400 !border-transparent hover:!bg-red-900/50 flex items-center gap-1">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                    削除
+                </button>
+            </div>
+
+            <div id="preview-pane">
+                <div id="waiting-msg" onclick="autoPaste()">
+                    <svg class="w-16 h-16 mx-auto text-blue-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"></path></svg>
+                    <h2 class="text-2xl font-bold text-white mb-3">画面をクリックしてペースト</h2>
+                    <p class="text-slate-400">Geminiでコピーしたコードをここで読み取ります。</p>
+                </div>
+                <iframe id="viewer"></iframe>
+            </div>
+        </div>
+
+        <!-- 💻 右ペイン: リアルタイムコードエディタ -->
+        <div id="editor-pane">
+            <div id="editor-header">
+                <span class="flex items-center gap-2"><svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path></svg>Source Code</span>
+            </div>
+            <textarea id="code-editor" spellcheck="false" placeholder="ここにコードが読み込まれます..."></textarea>
+        </div>
+    </div>
+
+    <script>
+        let isVisualEditMode = false;
+        let isCodeEditorOpen = false;
+        let debounceTimer;
+        let isSyncingFromPreview = false;
+        let selectedElement = null; 
+
+        // --- ドロップダウンメニュー制御 ---
+        function toggleExportMenu() {
+            document.getElementById('export-menu').classList.toggle('hidden');
+        }
+        
+        window.onclick = function(event) {
+            if (!event.target.matches('#export-dropdown-container button') && !event.target.closest('#export-dropdown-container')) {
+                const menu = document.getElementById('export-menu');
+                if (menu && !menu.classList.contains('hidden')) menu.classList.add('hidden');
+            }
+        }
+
+        // --- 出力（エクスポート）機能群 ---
+        function downloadFile(content, fileName, mimeType) {
+            const blob = new Blob([content], { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            document.getElementById('export-menu').classList.add('hidden');
+        }
+
+        function exportPDF() {
+            const iframe = document.getElementById('viewer');
+            if(selectedElement) selectedElement.style.outline = ''; 
+            iframe.contentWindow.focus();
+            iframe.contentWindow.print();
+            document.getElementById('export-menu').classList.add('hidden');
+        }
+
+        function exportHTML() {
+            const editor = document.getElementById('code-editor');
+            downloadFile(editor.value, 'export_document.html', 'text/html;charset=utf-8');
+        }
+
+        function exportTXT() {
+            const doc = document.getElementById('viewer').contentWindow.document;
+            downloadFile(doc.body.innerText, 'export_text.txt', 'text/plain;charset=utf-8');
+        }
+
+        function exportCSV() {
+            const doc = document.getElementById('viewer').contentWindow.document;
+            const tables = doc.querySelectorAll('table');
+            let csvContent = "";
+
+            if (tables.length > 0) {
+                tables.forEach(table => {
+                    for (let row of table.rows) {
+                        let rowData = [];
+                        for (let cell of row.cells) {
+                            let text = cell.innerText.replace(/"/g, '""'); 
+                            rowData.push(`"${text}"`);
+                        }
+                        csvContent += rowData.join(",") + "\n";
+                    }
+                    csvContent += "\n"; 
+                });
+            } else {
+                const elements = doc.querySelectorAll('h1, h2, h3, p, li');
+                elements.forEach(el => {
+                     let text = el.innerText.replace(/"/g, '""');
+                     csvContent += `"${text}"\n`;
+                });
+                if(csvContent === "") csvContent = `"${doc.body.innerText.replace(/"/g, '""')}"`;
+            }
+
+            const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+            const blob = new Blob([bom, csvContent], { type: 'text/csv;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'export_data.csv';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            document.getElementById('export-menu').classList.add('hidden');
+        }
+
+        // --- アコーディオンとD&Dの初期化 ---
+        function toggleAcc(id) {
+            const panel = document.getElementById(id);
+            panel.style.display = (panel.style.display === "block") ? "none" : "block";
+        }
+
+        function initSidebarDrag() {
+            const items = document.querySelectorAll('.draggable-item');
+            items.forEach(item => {
+                item.addEventListener('dragstart', (e) => {
+                    e.dataTransfer.setData('text/html', item.getAttribute('data-html'));
+                    e.dataTransfer.effectAllowed = 'copy';
+                });
+            });
+        }
+        initSidebarDrag();
+
+        // --- 画像アップロード＆挿入機能 ---
+        function uploadAndInsertImage(input) {
+            if (input.files && input.files[0]) {
+                const file = input.files[0];
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    // 挿入する画像のHTML。サイズ変更が効きやすいようにインラインstyleでwidthを付与
+                    const imgHTML = `<img src="${e.target.result}" alt="Uploaded Image" class="my-4 rounded shadow-md object-cover" style="width: 100%;">`;
+                    const iframe = document.getElementById('viewer');
+                    const doc = iframe.contentWindow.document;
+                    
+                    if (selectedElement && selectedElement !== doc.body && selectedElement !== doc.documentElement) {
+                        // 選択されている要素があれば、その直後に挿入
+                        selectedElement.insertAdjacentHTML('afterend', imgHTML);
+                    } else {
+                        // 選択されていなければ一番最後に追加
+                        doc.body.insertAdjacentHTML('beforeend', imgHTML);
+                    }
+                    syncToEditor();
+                }
+                reader.readAsDataURL(file); // 画像をBase64にエンコードして読み込む
+            }
+            input.value = ""; // 次回も同じファイルを選べるようにリセット
+        }
+
+        // --- ペースト処理 ---
+        async function autoPaste() {
+            try {
+                if (!navigator.clipboard || !navigator.clipboard.readText) throw new Error("API Blocked");
+                const text = await navigator.clipboard.readText();
+                if (!text || text.trim() === '') { alert('クリップボードが空です。'); return; }
+                initEditor(text);
+            } catch (err) {
+                const msgDiv = document.getElementById('waiting-msg');
+                msgDiv.onclick = null; msgDiv.style.cursor = 'default'; msgDiv.style.borderColor = '#f59e0b'; msgDiv.style.background = 'rgba(245, 158, 11, 0.05)';
+                msgDiv.innerHTML = `<svg class="w-16 h-16 mx-auto text-yellow-500 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg><h2 class="text-2xl font-bold text-white mb-3">ペーストブロック</h2><p class="text-slate-400">キーボードの <kbd class="bg-slate-800 text-white px-2 py-1 rounded border border-slate-600">Ctrl</kbd> + <kbd class="bg-slate-800 text-white px-2 py-1 rounded border border-slate-600">V</kbd> を押してください。</p>`;
+            }
+        }
+
+        document.addEventListener('paste', function(e) {
+            if (e.target.id === 'code-editor') return; 
+            e.preventDefault();
+            const text = (e.clipboardData || window.clipboardData).getData('text');
+            if (text) initEditor(text);
+        });
+
+        // --- エディタの初期化とレンダリング ---
+        function initEditor(code) {
+            document.getElementById('waiting-msg').style.display = 'none';
+            document.getElementById('btn-visual-edit').style.display = 'flex';
+            document.getElementById('btn-code-edit').style.display = 'flex';
+            document.getElementById('export-dropdown-container').style.display = 'block'; 
+            
+            const editor = document.getElementById('code-editor');
+            editor.value = code;
+            renderPreview(code);
+        }
+
+        function renderPreview(code) {
+            selectedElement = null; 
+            const iframe = document.getElementById('viewer');
+            iframe.style.display = 'block';
+
+            let html = code;
+            const isHTML = code.toLowerCase().includes('<!doctype') || code.toLowerCase().includes('<html');
+            
+            if (!isHTML) {
+                let clean = code.replace(/import\s+.*?from\s+['"].*?['"];?/g, '/* $& */').replace(/export\s+default\s+function\s+([A-Za-z0-9_]+)/g, 'function $1').replace(/export\s+default\s+([A-Za-z0-9_]+);?/g, '/* $& */');
+                let comp = 'App';
+                const match = code.match(/export\s+default\s+(?:function\s+)?([A-Za-z0-9_]+)/);
+                if (match) comp = match[1];
+
+                html = `<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><script src="https://unpkg.com/react@18/umd/react.development.js"><\/script><script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"><\/script><script src="https://unpkg.com/@babel/standalone/babel.min.js"><\/script><script src="https://cdn.tailwindcss.com"><\/script></head><body class="bg-slate-50 p-6 min-h-screen"><div id="root"></div><script type="text/babel">${clean}\n try { const root = ReactDOM.createRoot(document.getElementById("root")); root.render(React.createElement(${comp})); } catch(e) { document.getElementById("root").innerHTML = "<div style='color:red;'><b>Error:</b> " + e.message + "</div>"; } <\/script></body></html>`;
+            }
+
+            const doc = iframe.contentWindow.document;
+            doc.open();
+            doc.write(html);
+            doc.close();
+
+            setTimeout(() => {
+                if (isVisualEditMode) attachGUIEvents();
+            }, 500);
+        }
+
+        // --- GUI操作とリサイズ ---
+        function execCmd(command, value = null) {
+            const iframe = document.getElementById('viewer');
+            iframe.contentWindow.document.execCommand(command, false, value);
+            syncToEditor();
+            iframe.contentWindow.focus();
+        }
+
+        function changeHiliteColor(color) {
+            if (selectedElement) {
+                selectedElement.style.backgroundColor = color;
+                syncToEditor();
+            } else {
+                execCmd('hiliteColor', color);
+            }
+        }
+
+        function changeForeColor(color) {
+            if (selectedElement) {
+                selectedElement.style.color = color;
+                syncToEditor();
+            } else {
+                execCmd('foreColor', color);
+            }
+        }
+
+        // 要素の幅（サイズ）をスライダーで変更
+        function changeElementWidth(val) {
+            if (selectedElement) {
+                selectedElement.style.width = val + '%';
+                document.getElementById('width-val').innerText = val + '%';
+                syncToEditor();
+            } else {
+                // 何も選択されていない場合はプレビューのbody全体の幅を調整する（疑似的なレスポンシブ確認）
+                const doc = document.getElementById('viewer').contentWindow.document;
+                doc.body.style.width = val + '%';
+                doc.body.style.margin = '0 auto';
+                document.getElementById('width-val').innerText = val + '%';
+            }
+        }
+
+        // 要素の角丸をスライダーで変更
+        function changeElementRadius(val) {
+            if (selectedElement) {
+                selectedElement.style.borderRadius = val + 'px';
+                // tailwindの角丸クラスが邪魔をする場合があるので外す
+                selectedElement.classList.remove('rounded', 'rounded-md', 'rounded-lg', 'rounded-xl', 'rounded-full');
+                syncToEditor();
+            }
+        }
+
+        function deleteSelectedElement() {
+            if (selectedElement) {
+                selectedElement.remove();
+                selectedElement = null;
+                syncToEditor();
+            } else {
+                alert("プレビュー画面で削除したい枠や文字をクリックして選択してください。");
+            }
+        }
+
+        // --- 双方向同期 ---
+        function syncToEditor() {
+            if (!isVisualEditMode) return;
+            const iframe = document.getElementById('viewer');
+            const editor = document.getElementById('code-editor');
+            const doc = iframe.contentWindow.document;
+            
+            isSyncingFromPreview = true;
+            
+            let tempOutline = "";
+            if (selectedElement) {
+                tempOutline = selectedElement.style.outline;
+                selectedElement.style.outline = "";
+            }
+
+            let currentCode = editor.value;
+            const bodyRegex = /<body[^>]*>([\s\S]*)<\/body>/i;
+            if (bodyRegex.test(currentCode)) {
+                editor.value = currentCode.replace(bodyRegex, (match) => {
+                    const openTagMatch = match.match(/<body[^>]*>/i);
+                    const openTag = openTagMatch ? openTagMatch[0] : "<body>";
+                    return openTag + "\n" + doc.body.innerHTML + "\n</body>";
+                });
+            } else {
+                editor.value = doc.body.innerHTML;
+            }
+
+            if (selectedElement) selectedElement.style.outline = tempOutline;
+            setTimeout(() => { isSyncingFromPreview = false; }, 50);
+        }
+
+        document.getElementById('code-editor').addEventListener('input', function(e) {
+            if (isSyncingFromPreview) return;
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => { renderPreview(e.target.value); }, 600);
+        });
+
+        // --- GUIイベント設定 ---
+        function attachGUIEvents() {
+            const iframe = document.getElementById('viewer');
+            const doc = iframe.contentWindow.document;
+            doc.designMode = "on"; 
+            
+            doc.body.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+            });
+
+            doc.body.addEventListener('drop', (e) => {
+                e.preventDefault();
+                const html = e.dataTransfer.getData('text/html');
+                if (!html) return;
+
+                let target = doc.elementFromPoint(e.clientX, e.clientY);
+                
+                while (target && target !== doc.body && ['SPAN', 'A', 'STRONG', 'EM', 'B', 'I', 'U'].includes(target.tagName)) {
+                    target = target.parentElement;
+                }
+
+                if (!target || target === doc.body || target === doc.documentElement) {
+                    doc.body.insertAdjacentHTML('beforeend', html);
+                } else {
+                    const rect = target.getBoundingClientRect();
+                    const isTopHalf = (e.clientY - rect.top) < (rect.height / 2);
+                    
+                    if (target.classList.contains('drop-container')) {
+                        if (target.innerText.includes('ここに要素をドロップ')) {
+                            target.innerHTML = ''; 
+                        }
+                        target.insertAdjacentHTML('beforeend', html);
+                    } else {
+                        if (isTopHalf) {
+                            target.insertAdjacentHTML('beforebegin', html);
+                        } else {
+                            target.insertAdjacentHTML('afterend', html);
+                        }
+                    }
+                }
+                syncToEditor();
+            });
+
+            doc.body.addEventListener('click', (e) => {
+                if (e.target.tagName === 'A') e.preventDefault(); 
+
+                if (selectedElement) selectedElement.style.outline = ''; 
+                
+                if (e.target !== doc.body && e.target !== doc.documentElement) {
+                    selectedElement = e.target;
+                    selectedElement.style.outline = '3px solid #3b82f6'; 
+                    selectedElement.style.outlineOffset = '-3px';
+
+                    // 選択された要素の現在のスタイルをツールバーのスライダーに反映する
+                    let w = selectedElement.style.width;
+                    if (w && w.includes('%')) {
+                        document.getElementById('width-slider').value = parseInt(w);
+                        document.getElementById('width-val').innerText = w;
+                    } else {
+                        document.getElementById('width-slider').value = 100;
+                        document.getElementById('width-val').innerText = 'Auto';
+                    }
+
+                    let r = selectedElement.style.borderRadius;
+                    if (r && r.includes('px')) {
+                        document.getElementById('radius-slider').value = parseInt(r);
+                    } else {
+                        document.getElementById('radius-slider').value = 0;
+                    }
+                } else {
+                    selectedElement = null;
+                }
+            });
+            
+            doc.body.addEventListener('input', syncToEditor);
+            doc.body.addEventListener('keyup', syncToEditor);
+        }
+
+        // --- モード切替 ---
+        function toggleCodeEditor() {
+            isCodeEditorOpen = !isCodeEditorOpen;
+            const pane = document.getElementById('editor-pane');
+            const btn = document.getElementById('btn-code-edit');
+            if (isCodeEditorOpen) {
+                pane.style.display = 'flex';
+                btn.classList.add('btn-blue'); btn.classList.remove('btn-slate');
+            } else {
+                pane.style.display = 'none';
+                btn.classList.remove('btn-blue'); btn.classList.add('btn-slate');
+            }
+        }
+
+        function toggleVisualEdit() {
+            const editor = document.getElementById('code-editor');
+            const code = editor.value;
+            const isHTML = code.toLowerCase().includes('<!doctype') || code.toLowerCase().includes('<html');
+            
+            if (!isVisualEditMode && !isHTML && code.trim() !== "") {
+                const confirmConvert = confirm("【注意】\n現在のコードはReact等の動的コードです。\nGUI編集モードを有効にすると、静的なHTMLコードに変換されます。続行しますか？");
+                if (!confirmConvert) return;
+                const doc = document.getElementById('viewer').contentWindow.document;
+                editor.value = "<!DOCTYPE html>\n<html lang=\"ja\">\n<head>\n" + doc.head.innerHTML + "\n</head>\n<body class=\"bg-slate-50 p-6 min-h-screen\">\n" + doc.body.innerHTML + "\n</body>\n</html>";
+            }
+
+            isVisualEditMode = !isVisualEditMode;
+            const iframe = document.getElementById('viewer');
+            const btn = document.getElementById('btn-visual-edit');
+            const toolbar = document.getElementById('gui-toolbar');
+            const sidebar = document.getElementById('module-sidebar');
+            
+            if (isVisualEditMode) {
+                attachGUIEvents();
+                btn.classList.add('btn-active'); btn.classList.remove('btn-slate');
+                btn.innerHTML = '🎨 GUI編集モード (On)';
+                toolbar.style.display = 'flex';
+                sidebar.style.display = 'flex'; 
+            } else {
+                if (iframe.contentWindow) iframe.contentWindow.document.designMode = "off";
+                if (selectedElement) { selectedElement.style.outline = ''; selectedElement = null; }
+                btn.classList.remove('btn-active'); btn.classList.add('btn-slate');
+                btn.innerHTML = '🎨 GUI編集モード (Off)';
+                toolbar.style.display = 'none';
+                sidebar.style.display = 'none'; 
+                syncToEditor(); 
+            }
+        }
+    </script>
+</body>
+</html>
